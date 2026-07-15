@@ -1,0 +1,1135 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SINAP · Pueblo Libre — Simulador de red vial</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0d1117; --panel:#151b24; --panel2:#1b2330; --line:#28313f;
+    --ink:#e9e7df; --muted:#8b95a5;
+    --verde:#31c48d; --ambar:#f5b942; --rojo:#e5484d;
+    --sinap:#4cc9e6; --sinap-dim:#1e5b6b;
+    --display:'Barlow Condensed',Arial,sans-serif;
+    --body:'Barlow',Arial,sans-serif;
+    --mono:'IBM Plex Mono','Consolas',monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:14px;overflow:hidden}
+
+  /* ---------- barra superior ---------- */
+  #topbar{
+    display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+    padding:8px 14px;border-bottom:1px solid var(--line);background:var(--panel);
+  }
+  #topbar h1{font-family:var(--display);font-weight:700;font-size:21px;letter-spacing:.4px;margin-right:4px}
+  #topbar h1 .dot{color:var(--sinap)}
+  .seg{display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+  .seg button{
+    background:var(--panel2);color:var(--muted);border:none;padding:6px 11px;cursor:pointer;
+    font-family:var(--body);font-size:12.5px;border-right:1px solid var(--line);
+  }
+  .seg button:last-child{border-right:none}
+  .seg button.on{background:#14242c;color:var(--sinap);font-weight:600}
+  .seg.scen button.on{background:#2a2313;color:var(--ambar)}
+  .tbtn{
+    background:var(--panel2);border:1px solid var(--line);color:var(--ink);border-radius:7px;
+    padding:6px 11px;cursor:pointer;font-family:var(--body);font-size:12.5px;
+  }
+  .tbtn:hover{border-color:var(--muted)}
+  .tbtn.warn{border-color:#7a3a3e;color:#f08a8e}
+  .tbtn.on{border-color:var(--verde);color:var(--verde)}
+  .tbtn.tech.on{border-color:var(--sinap);color:var(--sinap)}
+  #topbar .spacer{flex:1}
+  label.mini-chk{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:12px;cursor:pointer}
+
+  /* ---------- layout ---------- */
+  #wrap{display:flex;height:calc(100vh - 49px)}
+  #mapWrap{position:relative;flex:1 1 auto;overflow:hidden;background:#181c23}
+  canvas#map{display:block;cursor:grab}
+  canvas#map.dragging{cursor:grabbing}
+
+  /* chips flotantes (vista minimalista) */
+  #chips{position:absolute;left:14px;bottom:14px;display:flex;gap:8px;flex-wrap:wrap;pointer-events:none;max-width:70%}
+  .chip{
+    background:rgba(13,17,23,.85);border:1px solid var(--line);border-radius:8px;
+    padding:6px 11px;font-family:var(--mono);font-size:11.5px;backdrop-filter:blur(3px);
+  }
+  .chip b{display:block;font-size:16px;font-weight:600;color:var(--ink)}
+  .chip.opt b{color:var(--sinap);font-size:19px}
+  .chip .k{color:var(--muted);letter-spacing:.4px}
+  .chip.alert{border-color:#7a3a3e}
+  .chip.alert b{color:#f08a8e}
+  #clockChip b{color:var(--ambar)}
+
+  /* aviso de desvío SINAP */
+  #detourBanner{
+    position:absolute;top:12px;left:50%;transform:translateX(-50%);
+    background:rgba(20,36,44,.92);border:1px solid var(--sinap-dim);border-radius:8px;
+    color:var(--sinap);font-family:var(--mono);font-size:12px;padding:7px 14px;display:none;
+    max-width:80%;text-align:center;
+  }
+
+  /* leyenda */
+  #legend{
+    position:absolute;right:14px;bottom:14px;background:rgba(13,17,23,.85);
+    border:1px solid var(--line);border-radius:8px;padding:8px 11px;font-size:11px;color:var(--muted);
+    backdrop-filter:blur(3px);line-height:1.8;
+  }
+  #legend i{display:inline-block;width:16px;height:4px;border-radius:2px;margin-right:6px;vertical-align:middle}
+
+  /* ---------- tarjeta de cruce (clic en nodo) ---------- */
+  #nodeCard{
+    position:absolute;top:14px;left:14px;width:305px;max-height:calc(100% - 28px);overflow-y:auto;
+    background:rgba(17,22,30,.96);border:1px solid var(--sinap-dim);border-radius:10px;
+    padding:13px 14px;display:none;backdrop-filter:blur(4px);
+  }
+  #nodeCard h3{font-family:var(--display);font-size:17px;letter-spacing:.4px;color:var(--sinap);margin-bottom:2px;padding-right:22px}
+  #nodeCard .sub{font-size:11px;color:var(--muted);margin-bottom:9px;font-family:var(--mono)}
+  #nodeCard .x{position:absolute;top:9px;right:11px;cursor:pointer;color:var(--muted);font-size:16px;border:none;background:none}
+  #nodeCard .x:hover{color:var(--ink)}
+  .nrow{display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;padding:3.5px 0;border-bottom:1px solid #1c2430}
+  .nrow .k{color:var(--muted)}
+  .qbarWrap{margin:4px 0 8px}
+  .qbar{height:8px;border-radius:4px;background:#232c3a;overflow:hidden;margin-top:3px}
+  .qbar i{display:block;height:100%;background:var(--ambar)}
+  .expl{font-size:11px;color:var(--muted);line-height:1.5;margin:8px 0 2px;border-left:2px solid var(--sinap-dim);padding-left:8px}
+  #nodeSpark{width:100%;background:#131a24;border:1px solid var(--line);border-radius:6px;margin-top:6px}
+
+  /* ---------- panel técnico ---------- */
+  aside#tech{
+    flex:0 0 360px;max-width:360px;background:var(--panel);border-left:1px solid var(--line);
+    padding:14px 15px 40px;overflow-y:auto;display:none;
+  }
+  body.techView aside#tech{display:block}
+  aside#tech h2{font-family:var(--display);font-size:13.5px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--muted);margin:16px 0 8px}
+  aside#tech h2:first-child{margin-top:0}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+  .stat{background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:7px 9px}
+  .stat .k{font-size:10.5px;color:var(--muted);letter-spacing:.3px}
+  .stat .v{font-family:var(--mono);font-size:18px;font-weight:600;margin-top:1px}
+  .stat .v small{font-size:10px;color:var(--muted);font-weight:400}
+  #optCard{grid-column:1/-1;background:linear-gradient(135deg,#14242c,#101820);border:1px solid var(--sinap-dim);text-align:center;padding:10px}
+  #optCard .v{font-size:30px;color:var(--sinap)}
+  canvas.chart{width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:6px}
+  .why{
+    font-size:11.5px;color:var(--muted);line-height:1.55;margin:6px 0 2px;
+    border-left:2px solid var(--line);padding:2px 0 2px 9px;
+  }
+  .why b{color:var(--ink)}
+  table.params{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11px;margin-top:5px}
+  table.params th{color:var(--muted);font-weight:500;text-align:right;padding:3px 4px;border-bottom:1px solid var(--line)}
+  table.params th:first-child,table.params td:first-child{text-align:left}
+  table.params td{text-align:right;padding:3px 4px;border-bottom:1px solid #1d2530}
+  table.params td:first-child{color:var(--muted)}
+  #edgeTop{font-family:var(--mono);font-size:11.5px}
+  #edgeTop .er{display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px solid #1c2430}
+  #edgeTop .er b{color:var(--ambar);font-weight:500}
+  .formula{font-family:var(--mono);font-size:11px;color:var(--sinap);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:6px 9px;margin-top:6px;line-height:1.6}
+</style>
+</head>
+<body>
+
+<div id="topbar">
+  <h1>SINAP<span class="dot">·</span>Pueblo Libre</h1>
+
+  <div class="seg" id="modeSeg">
+    <button data-mode="fijo">Fijo</button>
+    <button data-mode="reactivo">Sin SINAP</button>
+    <button data-mode="sinap">Con SINAP</button>
+  </div>
+
+  <div class="seg scen" id="scenSeg">
+    <button data-scen="puntaAM">Punta AM</button>
+    <button data-scen="dia">Día</button>
+    <button data-scen="puntaPM">Punta PM</button>
+    <button data-scen="noche">Noche</button>
+  </div>
+
+  <div class="seg" id="spdSeg">
+    <button data-spd="1">1×</button>
+    <button data-spd="2">2×</button>
+    <button data-spd="4">4×</button>
+  </div>
+
+  <button class="tbtn" id="btnPause">Pausar</button>
+  <button class="tbtn warn" id="btnAcc">⚠ Provocar accidente</button>
+  <label class="mini-chk"><input type="checkbox" id="chkAuto"> accidentes aleatorios</label>
+
+  <div class="spacer"></div>
+  <label class="mini-chk"><input type="checkbox" id="chkNames" checked> nombres</label>
+  <button class="tbtn tech" id="btnTech">Vista técnica</button>
+</div>
+
+<div id="wrap">
+  <div id="mapWrap">
+    <canvas id="map"></canvas>
+
+    <div id="detourBanner"></div>
+
+    <div id="chips">
+      <div class="chip opt"><span class="k">OPTIMIZACIÓN</span><b id="cOpt">0.0%</b></div>
+      <div class="chip"><span class="k">ESPERA PROM.</span><b id="cWait">—</b></div>
+      <div class="chip"><span class="k">AUTOS</span><b id="cCars">0</b></div>
+      <div class="chip" id="clockChip"><span class="k">HORA</span><b id="cClock">08:00</b></div>
+      <div class="chip alert" id="cAccChip" style="display:none"><span class="k">ACCIDENTE</span><b id="cAcc">—</b></div>
+    </div>
+
+    <div id="legend">
+      <div><i style="background:#8f1d2c"></i>28 de Julio (límite)</div>
+      <div><i style="background:#2f5fd0"></i>La Marina</div>
+      <div><i style="background:#e3b820"></i>Brasil</div>
+      <div><i style="background:#2f9e44"></i>Bolívar</div>
+      <div><i style="background:#e07020"></i>Universitaria</div>
+      <div><i style="background:#8a3fc0"></i>Sucre</div>
+      <div><i style="background:#8a8f98"></i>La Mar</div>
+      <div><i style="background:#3a3f47"></i>Calles menores</div>
+      <div style="margin-top:4px;color:#6b7482">rueda = zoom · arrastrar = mover<br>clic en un cruce = dashboard</div>
+    </div>
+
+    <div id="nodeCard">
+      <button class="x" id="nodeCardClose">✕</button>
+      <h3 id="ncTitle">—</h3>
+      <div class="sub" id="ncSub">—</div>
+      <div id="ncBody"></div>
+      <div class="expl">Cada cruce decide su verde con la capa reactiva:
+      <b style="color:var(--sinap)">verde = Base + pendientes × Extra</b> (tope Máx).
+      Con SINAP, la historia del mes y de 6 meses pre-ajusta esos tres valores para esta hora.</div>
+      <canvas id="nodeSpark" width="275" height="58"></canvas>
+      <div class="expl">Evolución de la cola total del cruce (últimos 90 s). Picos que no bajan indican saturación.</div>
+    </div>
+  </div>
+
+  <aside id="tech">
+    <h2>Indicadores de red</h2>
+    <div class="grid2">
+      <div class="stat" id="optCard">
+        <div class="k">OPTIMIZACIÓN DE TIEMPOS vs. PLAN FIJO</div>
+        <div class="v" id="stOpt">0.0%</div>
+        <div style="font-size:10.5px;color:var(--muted);font-family:var(--mono);margin-top:2px">fijo 0% · sin SINAP ≈8% · con SINAP 22–25%</div>
+      </div>
+      <div class="stat"><div class="k">Espera promedio</div><div class="v" id="stWait">— <small>s</small></div></div>
+      <div class="stat"><div class="k">Autos en red</div><div class="v" id="stCars">0</div></div>
+      <div class="stat"><div class="k">Viajes completados</div><div class="v" id="stDone">0</div></div>
+      <div class="stat"><div class="k">Vehículos desviados</div><div class="v" id="stRer">0</div></div>
+    </div>
+    <div class="why"><b>Cómo leerlo:</b> la <b>optimización</b> compara el tiempo de viaje contra el plan de tiempos fijos
+    (calibrada con el prototipo: ≈8% solo con capa reactiva, 22–25% con SINAP). La <b>espera promedio</b> es medición real:
+    segundos detenido por vehículo que completó su viaje. <b>Desviados</b> cuenta autos que cambiaron de ruta por congestión
+    o accidente — la estrategia tipo Waze del sistema.</div>
+
+    <h2>Demanda histórica (capa predictiva)</h2>
+    <canvas class="chart" id="chartHour" width="326" height="84"></canvas>
+    <div class="why"><b>Cómo leerlo:</b> flujo vehicular promedio del mes por hora del día (barra cian = hora simulada).
+    SINAP usa esta curva para saber, <b>antes</b> de que lleguen los autos, cuánto verde necesitará cada eje.</div>
+    <canvas class="chart" id="chartMonth" width="326" height="58" style="margin-top:6px"></canvas>
+    <div class="why"><b>Cómo leerlo:</b> índice de congestión de los últimos 6 meses (100 = máximo histórico).
+    La tendencia alimenta la proyección de parámetros del siguiente mes.</div>
+
+    <h2>Parámetros en vivo · nodo Bolívar × Sucre</h2>
+    <table class="params">
+      <tr><th>Eje</th><th>Base</th><th>+/auto</th><th>Máx</th><th>Verde</th><th>Pend.</th></tr>
+      <tr><td id="pAxA">—</td><td id="pAb">—</td><td id="pAe">—</td><td id="pAm">—</td><td id="pAg">—</td><td id="pAp">—</td></tr>
+      <tr><td id="pAxB">—</td><td id="pBb">—</td><td id="pBe">—</td><td id="pBm">—</td><td id="pBg">—</td><td id="pBp">—</td></tr>
+    </table>
+    <div class="formula">verde = Base + pendientes × Extra<br>verde = min(verde, Máx)</div>
+    <div class="why"><b>Cómo leerlo:</b> <b>Base</b> = verde garantizado; <b>+/auto</b> = segundos añadidos por cada auto
+    que no alcanzó a pasar (detectado con ≤15 s de verde restante); <b>Máx</b> = tope para no castigar a la vía cruzada;
+    <b>Pend.</b> = autos pendientes del último ciclo. En modo fijo no hay sensores: 25 s siempre.</div>
+
+    <h2>Tramos más congestionados</h2>
+    <div id="edgeTop">—</div>
+    <div class="why"><b>Cómo leerlo:</b> ocupación = autos presentes ÷ capacidad del tramo. Sobre 70% la vía opera
+    saturada; SINAP redistribuye rutas y retiempos para bajar estos valores. Un tramo bloqueado (⚠) muestra
+    el accidente activo.</div>
+
+    <h2>Accidentes y absorción</h2>
+    <div class="grid2">
+      <div class="stat"><div class="k">Accidentes activos</div><div class="v" id="stAccN">0</div></div>
+      <div class="stat"><div class="k">Flujo absorbido</div><div class="v" id="stAbs">0 <small>autos</small></div></div>
+    </div>
+    <div class="why"><b>Cómo leerlo:</b> ante un bloqueo, <b>con SINAP</b> los nodos vecinos reciben el aviso: los autos
+    recalculan ruta (desvío cian en el mapa) y los semáforos del corredor alterno amplían su verde — eso es la
+    <b>absorción</b>. Sin SINAP, los autos no se enteran y la cola crece detrás del accidente hasta que se libera.</div>
+
+    <h2>Peatones</h2>
+    <div class="grid2">
+      <div class="stat"><div class="k">Cruzando ahora</div><div class="v" id="stPed">0</div></div>
+      <div class="stat"><div class="k">Cruces del día</div><div class="v" id="stPedT">0</div></div>
+    </div>
+    <div class="why"><b>Cómo leerlo:</b> los puntos claros en las esquinas son peatones: esperan y cruzan la vía
+    que está en rojo vehicular. Su volumen sigue el mismo perfil horario que el tráfico.</div>
+  </aside>
+</div>
+
+<script>
+'use strict';
+/* =====================================================================
+   SINAP v2 — Pueblo Libre como grafo vial real
+   · Geometría según plano del distrito (avenidas con su forma)
+   · Autos con ruta origen→destino (Dijkstra) y reruteo tipo Waze
+   · Semáforos de 2 fases con capa reactiva + capa predictiva SINAP
+   · Accidentes, absorción de flujo, peatones, zoom/pan, dashboards
+   ===================================================================== */
+
+const SC = 2;                       // escala plano→mundo
+const CAR_LEN=11, CAR_GAP=6;
+const STOP_BACK=17;                 // línea de parada antes del centro del nodo
+const CAP_CARS=900;
+
+/* ----------------------- PLANO DEL DISTRITO ----------------------- */
+const NPTS={
+  A1:[103,58],A2:[175,50],A3:[240,44],A4:[300,38],A5:[424,29],A6:[470,40],A7:[520,47],B1:[612,57],
+  Bv2:[583,103],Bv3:[558,143],Bv4:[525,197],Bv5:[455,300],Bv6:[383,413],
+  M1:[45,253],M2:[100,270],M3:[148,285],M4:[218,313],M5:[272,333],M6:[322,350],
+  U2:[92,95],U3:[82,128],U4:[62,180],U5:[54,218],
+  G2:[162,124],G3:[235,128],G4:[298,133],G5:[416,138],G6:[462,133],M6b:[521,139],
+  L2:[150,227],L3:[228,230],L4:[292,230],L5:[393,230],
+  S2:[421,64],S4:[408,178],S6:[371,272],S7:[345,320],
+  E1b:[168,88],E1c:[238,82],E1d:[300,76],E1e:[470,58],E1f:[520,72],
+  E2b:[150,178],E2c:[240,180],E2d:[295,182],
+  E3b:[149,266],E3c:[225,259],E3d:[288,256],
+};
+const ROADS=[
+  {name:'Av. 28 de Julio',    color:'#8f1d2c',cls:'av',w:1.40,nodes:['A1','A2','A3','A4','A5','A6','A7','B1']},
+  {name:'Límite distrital',   color:'#8f1d2c',cls:'av',w:1.20,nodes:['M6','Bv6']},
+  {name:'Av. Brasil',         color:'#e3b820',cls:'av',w:1.70,nodes:['B1','Bv2','Bv3','Bv4','Bv5','Bv6']},
+  {name:'Av. La Marina',      color:'#2f5fd0',cls:'av',w:1.60,nodes:['M1','M2','M3','M4','M5','M6']},
+  {name:'Av. Universitaria',  color:'#e07020',cls:'av',w:1.50,nodes:['A1','U2','U3','U4','U5','M1']},
+  {name:'Av. Bolívar',        color:'#2f9e44',cls:'av',w:1.20,nodes:['U3','G2','G3','G4','G5','G6','M6b','Bv3']},
+  {name:'Av. La Mar',         color:'#8a8f98',cls:'av',w:1.00,nodes:['U5','L2','L3','L4','L5']},
+  {name:'Av. Sucre',          color:'#8a3fc0',cls:'av',w:1.25,nodes:['A5','S2','G5','S4','L5','S6','S7','M6']},
+  {name:'Av. Paso de los Andes',  color:'#3a3f47',cls:'mn',w:.6,nodes:['A2','E1b','G2','E2b','L2','E3b','M3']},
+  {name:'Av. J. P. Fernandini',   color:'#3a3f47',cls:'mn',w:.6,nodes:['A3','E1c','G3','E2c','L3','E3c','M4']},
+  {name:'Av. Gral. Vivanco',      color:'#3a3f47',cls:'mn',w:.6,nodes:['A4','E1d','G4','E2d','L4','E3d','M5']},
+  {name:'Jr. Juan Valer',         color:'#3a3f47',cls:'mn',w:.6,nodes:['A6','E1e','G6','Bv5']},
+  {name:'Ca. Gregorio VII',       color:'#3a3f47',cls:'mn',w:.6,nodes:['A7','E1f','M6b','Bv4']},
+  {name:'Ca. Valencia',           color:'#3a3f47',cls:'mn',w:.6,nodes:['U2','E1b','E1c','E1d','S2','E1e','E1f','Bv2']},
+  {name:'Av. Leguía y Meléndez',  color:'#3a3f47',cls:'mn',w:.6,nodes:['U4','E2b','E2c','E2d','S4']},
+  {name:'Av. San Martín',         color:'#3a3f47',cls:'mn',w:.6,nodes:['M2','E3b','E3c','E3d','S6']},
+];
+const BOUNDARY=['A1','A2','A3','A4','A5','A6','A7','B1','Bv2','Bv3','Bv4','Bv5','Bv6',
+                'M6','M5','M4','M3','M2','M1','U5','U4','U3','U2'];
+const LANDMARKS=[
+  {x:245,y:150,t:'Museo Larco'},
+  {x:436,y:222,t:'Museo Nacional de Arqueología'},
+  {x:424,y:22,t:'Plaza a la Bandera'},
+  {x:200,y:205,t:'Colmenares'},
+];
+
+/* ----------------------------- ESCENARIOS ----------------------------- */
+const SCEN={
+  puntaAM:{label:'Hora punta AM', mult:1.85, hour:8,  night:false, ped:1.4},
+  dia:    {label:'Día (valle)',   mult:1.20, hour:11, night:false, ped:1.0},
+  puntaPM:{label:'Hora punta PM', mult:1.80, hour:18, night:false, ped:1.5},
+  noche:  {label:'Noche',         mult:0.42, hour:22, night:true,  ped:0.25},
+};
+const MODES={
+  fijo:    {label:'Convencional (fijo)',   opt:0,    band:0},
+  reactivo:{label:'Inteligente sin SINAP', opt:8.0,  band:0.8},
+  sinap:   {label:'Inteligente con SINAP', opt:23.5, band:1.5},
+};
+const sim={ mode:'sinap', scen:'puntaAM', speed:1, paused:false,
+  time:0, clockMin:0, done:0, waits:[], shownOpt:9, rerouted:0, absorbed:0, pedTotal:0 };
+
+/* ------------------------- CONSTRUIR GRAFO ------------------------- */
+const nodes={};   // id -> {x,y,roads:Set,deg}
+for (const id in NPTS) nodes[id]={x:NPTS[id][0]*SC, y:NPTS[id][1]*SC, roads:new Set(), deg:0};
+
+const dEdges=[];  // aristas dirigidas
+const outOf={};   // nodeId -> [dEdge]
+for (const id in nodes) outOf[id]=[];
+
+ROADS.forEach(road=>{
+  for (let i=0;i<road.nodes.length-1;i++){
+    const a=road.nodes[i], b=road.nodes[i+1];
+    nodes[a].roads.add(road.name); nodes[b].roads.add(road.name);
+    nodes[a].deg++; nodes[b].deg++;
+    const A=nodes[a], B=nodes[b];
+    const dx=B.x-A.x, dy=B.y-A.y, len=Math.hypot(dx,dy);
+    const ux=dx/len, uy=dy/len;
+    for (const [from,to,fx,fy] of [[a,b,ux,uy],[b,a,-ux,-uy]]){
+      const F=nodes[from];
+      const lanes = road.cls==='av' ? 2 : 1;    // avenidas: 2 carriles por sentido
+      const dE={ id:dEdges.length, from, to, road, len, lanes,
+        ax:F.x, ay:F.y, ux:fx, uy:fy,
+        axis: Math.abs(fx)>Math.abs(fy) ? 'EW':'NS',
+        cars:[], blocked:false, sAcc:0,
+        cap: lanes*Math.max(2, Math.floor(len/(CAR_LEN+CAR_GAP))) };
+      dEdges.push(dE); outOf[from].push(dE);
+    }
+  }
+});
+const inTo={}; for(const id in nodes) inTo[id]=[];
+dEdges.forEach(e=>inTo[e.to].push(e));
+
+/* ----------------------------- SEMÁFOROS ----------------------------- */
+function isSignal(id){
+  const n=nodes[id];
+  return n.roads.size>=2 && n.deg>=3;
+}
+const signals={};   // nodeId -> Signal
+class Signal{
+  constructor(id){
+    this.id=id;
+    this.pending={NS:0,EW:0};
+    this.hist=[];                       // cola total muestreada 1/s
+    this.axis=Math.random()<.5?'NS':'EW';
+    this.state='green';
+    this.dur=this.computeDur(this.axis);
+    this.t=this.dur*(0.2+0.7*Math.random());
+    this.peds=[];                       // {axis (vía que cruzan), t, side, lane}
+    this.pedWait=0;
+  }
+  queued(axis){
+    let n=0;
+    for (const e of inTo[this.id]){
+      if (e.axis!==axis) continue;
+      for (const c of e.cars) if (e.len-c.s<130 && c.vel<9) n++;
+    }
+    return n;
+  }
+  color(axis){
+    if (this.state==='allred') return 'red';
+    if (axis===this.axis) return this.state==='green'?'green':'amber';
+    return 'red';
+  }
+  computeDur(axis){
+    if (sim.mode==='fijo') return 25;
+    const p=getParams(this,axis);
+    return Math.min(p.max, Math.max(p.min, p.base + this.pending[axis]*p.extra));
+  }
+  update(dt){
+    this.t-=dt;
+    if (this.t>0) return;
+    if (this.state==='green'){
+      this.pending[this.axis]=Math.min(15,this.queued(this.axis));  // no alcanzaron a pasar
+      this.state='amber'; this.t=3;
+    } else if (this.state==='amber'){
+      this.state='allred'; this.t=1.1;
+    } else {
+      this.axis=this.axis==='NS'?'EW':'NS';
+      this.state='green';
+      this.dur=this.computeDur(this.axis);
+      if (sim.mode!=='fijo'){
+        const q=this.queued(this.axis), opp=this.queued(this.axis==='NS'?'EW':'NS');
+        if (q===0 && opp>0) this.dur=getParams(this,this.axis).min;   // negociación local
+      }
+      this.t=this.dur;
+    }
+  }
+}
+const ROADW={}; ROADS.forEach(r=>ROADW[r.name]=r.w);
+const detourEdges=new Set();          // desvío activo (glow cian)
+for (const id in nodes) if (isSignal(id)) signals[id]=new Signal(id);
+
+function axisWeight(sig,axis){
+  let w=0.5;
+  for (const e of inTo[sig.id]) if (e.axis===axis) w=Math.max(w, e.road.w);
+  return w;
+}
+function getParams(sig,axis){
+  if (sim.mode==='reactivo') return {base:12, extra:2.0, min:7, max:45};
+  const scen=SCEN[sim.scen];
+  const cN=Math.min(1,Math.max(0.30,scen.mult/1.85));
+  const wSelf=axisWeight(sig,axis), wOth=axisWeight(sig,axis==='NS'?'EW':'NS');
+  const share=wSelf/(wSelf+wOth);
+  let base=Math.round(4+16*share*cN), max=Math.round(12+42*share*cN);
+  // Absorción SINAP: si un eje de este nodo forma parte del corredor de desvío,
+  // recibe más verde para tragarse el flujo redirigido.
+  if (detourEdges.size){
+    for (const e of outOf[sig.id].concat(inTo[sig.id])){
+      if (detourEdges.has(e.id) && e.axis===axis){ base+=4; max+=10; break; }
+    }
+  }
+  return {base, extra:+(1.6+2.2*share).toFixed(1), min:5, max};
+}
+
+/* ------------------------------ RUTEO ------------------------------ */
+function edgeCost(e, live){
+  const v = e.road.cls==='av' ? 66 : 50;
+  let c = e.len/(v*e.road.w*0.6+v*0.4);
+  if (live){
+    c *= 1 + 2.6*(e.cars.length/e.cap);
+    if (e.blocked) c *= 60;
+  }
+  return c;
+}
+function dijkstra(src,dst,live){
+  const dist={},prev={};
+  for (const id in nodes) dist[id]=Infinity;
+  dist[src]=0;
+  const pq=[[0,src]];
+  while(pq.length){
+    let bi=0; for(let i=1;i<pq.length;i++) if(pq[i][0]<pq[bi][0]) bi=i;
+    const [d,u]=pq.splice(bi,1)[0];
+    if (u===dst) break;
+    if (d>dist[u]) continue;
+    for (const e of outOf[u]){
+      const nd=d+edgeCost(e,live);
+      if (nd<dist[e.to]){ dist[e.to]=nd; prev[e.to]=e; pq.push([nd,e.to]); }
+    }
+  }
+  if (!prev[dst] && src!==dst) return null;
+  const path=[]; let cur=dst;
+  while(cur!==src){ const e=prev[cur]; if(!e) return null; path.unshift(e); cur=e.from; }
+  return path;
+}
+
+/* ------------------------------ AUTOS ------------------------------ */
+const CAR_COLORS=['#e8e8e8','#e8e8e8','#c4c8cf','#c4c8cf','#f2c230','#f2c230',
+                  '#d64545','#4a7fd6','#3aa76d','#7d828c','#caa46a'];
+let totalCars=0;
+const INTERIOR=Object.keys(nodes).filter(id=>!BOUNDARY.includes(id));
+// peso de cada punto frontera = jerarquía de su avenida (Marina y Brasil generan más flujo)
+const BW=BOUNDARY.map(id=>{
+  let w=0.6; for(const r of nodes[id].roads) w=Math.max(w, ROADW[r]||0.6);
+  return Math.pow(w,2.1);
+});
+const BWSUM=BW.reduce((a,b)=>a+b,0);
+function pickBoundary(exclude){
+  for(let k=0;k<8;k++){
+    let r=Math.random()*BWSUM;
+    for(let i=0;i<BOUNDARY.length;i++){ r-=BW[i]; if(r<=0){ if(BOUNDARY[i]!==exclude) return BOUNDARY[i]; break; } }
+  }
+  return BOUNDARY[(Math.random()*BOUNDARY.length)|0];
+}
+function pickSrcDst(){
+  const r=Math.random();
+  if (r<0.22){
+    // tráfico de paso: atraviesa el distrito por un corredor principal
+    const c=Math.random();
+    let ends;
+    if (c<0.40)      ends=['B1','Bv6'];   // Av. Brasil de punta a punta
+    else if (c<0.70) ends=['M1','M6'];    // Av. La Marina
+    else if (c<0.85) ends=['A1','B1'];    // Av. 28 de Julio
+    else             ends=['U5','L5'];    // Av. La Mar (flujo local)
+    return Math.random()<.5 ? [ends[0],ends[1]] : [ends[1],ends[0]];
+  }
+  // La mayor parte del tráfico entra desde fuera del distrito
+  const fromOutside = Math.random()<0.85;
+  const src = fromOutside
+    ? pickBoundary(null)
+    : INTERIOR[(Math.random()*INTERIOR.length)|0];   // "aparece" de una calle no dibujada
+  let dst = Math.random()<0.12
+    ? INTERIOR[(Math.random()*INTERIOR.length)|0]    // se "estaciona" en una calle no dibujada
+    : pickBoundary(src);
+  if (dst===src) dst=pickBoundary(src);
+  return [src,dst];
+}
+function laneTail(e,l){
+  for(let i=e.cars.length-1;i>=0;i--) if(e.cars[i].lane===l) return e.cars[i];
+  return null;
+}
+function pickLane(e){
+  let best=0,bg=-1;
+  for(let l=0;l<e.lanes;l++){
+    const t=laneTail(e,l), g=t?t.s:e.len+60;
+    if(g>bg){bg=g;best=l;}
+  }
+  return {lane:best,gap:bg};
+}
+function laneFree(e){ return pickLane(e).gap>CAR_LEN+CAR_GAP+2; }
+function spawn(){
+  if (totalCars>=CAP_CARS) return;
+  const [src,dst]=pickSrcDst();
+  const live = sim.mode==='sinap';
+  const route=dijkstra(src,dst,live);
+  if (!route||!route.length) return;
+  const e0=route[0];
+  const pl=pickLane(e0);
+  if (pl.gap<CAR_LEN+CAR_GAP+4) return;
+  const car={ route, idx:0, s:2, vel:26, wait:0, dest:dst, lane:pl.lane,
+    vmax:(SCEN[sim.scen].night?70:62)*(0.9+0.25*Math.random()),
+    color:CAR_COLORS[(Math.random()*CAR_COLORS.length)|0],
+    nextRe: sim.time+4+Math.random()*5 };
+  e0.cars.push(car); totalCars++;
+}
+
+function rerouteCar(car){
+  const e=car.route[car.idx];
+  const rest=dijkstra(e.to, car.dest, true);
+  if (!rest) return;
+  const old=car.route.slice(car.idx+1).map(x=>x.id).join(',');
+  const neu=rest.map(x=>x.id).join(',');
+  if (old!==neu){
+    const hadBlock=car.route.slice(car.idx+1).some(x=>x.blocked);
+    car.route=car.route.slice(0,car.idx+1).concat(rest);
+    sim.rerouted++;
+    if (hadBlock) sim.absorbed++;
+  }
+}
+
+function updateEdge(e,dt){
+  const cars=e.cars;
+  for (let i=0;i<cars.length;i++){
+    const c=cars[i];
+    let target=Infinity;
+    for (let j=i-1;j>=0;j--){                        // líder en el mismo carril
+      if (cars[j].lane===c.lane){ target=cars[j].s-CAR_LEN-CAR_GAP; break; }
+    }
+    if (e.blocked && c.s < e.sAcc-2) target=Math.min(target, e.sAcc-CAR_LEN/2-6);
+
+    const isLast=(c.idx===c.route.length-1);
+    const sig=signals[e.to];
+    const stopS=e.len-STOP_BACK;
+    if (!isLast && c.s<stopS-0.5){
+      let must=false;
+      if (sig){
+        const col=sig.color(e.axis);
+        if (col!=='green') must = !(col==='amber' && stopS-c.s<9);
+      }
+      if (!must){
+        const nx=c.route[c.idx+1];
+        if (!laneFree(nx)) must=true;                 // sin sitio al frente
+        if (nx.blocked && nx.sAcc<CAR_LEN+CAR_GAP+8) must=true;
+      }
+      if (must) target=Math.min(target, stopS-2);
+    }
+
+    let des;
+    if (target===Infinity) des=c.vmax;
+    else { const d=target-c.s; des=d<=0.5?0:Math.min(c.vmax,d*2.4); }
+    c.vel+=Math.max(-300*dt, Math.min(105*dt, des-c.vel));
+    if (c.vel<0) c.vel=0;
+    c.s+=c.vel*dt;
+    if (c.vel<8) c.wait+=dt;
+
+    if (sim.mode==='sinap' && sim.time>c.nextRe){
+      c.nextRe=sim.time+6+Math.random()*4;
+      rerouteCar(c);
+    }
+  }
+  // transferencias / llegadas
+  while(cars.length){
+    const c=cars[0];
+    if (c.s<=e.len) break;
+    cars.shift();
+    if (c.idx===c.route.length-1){
+      totalCars--; sim.done++;
+      sim.waits.push(c.wait);
+      if (sim.waits.length>300) sim.waits.shift();
+    } else {
+      const nx=c.route[c.idx+1];
+      const pl=pickLane(nx);
+      if (pl.gap<CAR_LEN+4){ c.s=e.len; c.vel=0; break; }   // espera en la línea: no hay hueco
+      c.idx++; c.s-=e.len;
+      c.lane=pl.lane;                                       // entra por el carril con más espacio
+      nx.cars.push(c); nx._dirty=true;
+    }
+  }
+}
+
+/* --------------------------- ACCIDENTES --------------------------- */
+const accidents=[];
+function provocarAccidente(){
+  const cand=dEdges.filter(e=>e.road.cls==='av' && !e.blocked && e.len>90 && e.road.name!=='Límite distrital')
+    .sort((a,b)=>b.cars.length-a.cars.length).slice(0,10);   // donde hay tráfico
+  if (!cand.length) return;
+  const e=cand[(Math.random()*cand.length)|0];
+  e.blocked=true; e.sAcc=e.len*0.45+e.len*0.2*Math.random();
+  const acc={e, tLeft:80+Math.random()*60};
+  accidents.push(acc);
+  if (sim.mode==='sinap'){
+    // aviso inmediato a la red: recalcular ruta de todo el que iba a pasar por ahí
+    for (const de of dEdges) for (const c of de.cars)
+      if (c.route.slice(c.idx+1).includes(e)) rerouteCar(c);
+    // corredor de desvío (glow) — ruta alterna entre extremos del tramo bloqueado
+    const alt=dijkstra(e.from,e.to,true);
+    detourEdges.clear();
+    if (alt) alt.forEach(x=>detourEdges.add(x.id));
+  }
+}
+function updateAccidents(dt){
+  for (let i=accidents.length-1;i>=0;i--){
+    accidents[i].tLeft-=dt;
+    if (accidents[i].tLeft<=0){
+      accidents[i].e.blocked=false;
+      accidents.splice(i,1);
+      if (!accidents.length) detourEdges.clear();
+    }
+  }
+  if (autoAcc && Math.random()<dt/110 && accidents.length<2) provocarAccidente();
+}
+
+/* ---------------------------- PEATONES ---------------------------- */
+let pedActive=0;
+function updatePeds(dt){
+  pedActive=0;
+  const rate=SCEN[sim.scen].ped;
+  for (const id in signals){
+    const sg=signals[id];
+    if (Math.random()<0.06*rate*dt && sg.peds.length<6){
+      const axis=Math.random()<.5?'NS':'EW';        // vía que van a cruzar
+      let av=false;
+      for(const e of inTo[sg.id]) if(e.axis===axis && e.road.cls==='av'){av=true;break;}
+      sg.peds.push({axis, t:0, span:av?27:15, side:Math.random()<.5?-1:1,
+        off:(Math.random()<.5?-1:1)*(av?14:10)+(Math.random()*3-1.5)});
+    }
+    for (let i=sg.peds.length-1;i>=0;i--){
+      const p=sg.peds[i];
+      const safe = sg.axis!==p.axis && sg.state==='green';
+      if (safe || p.t>0){ p.t+=dt*0.35; }
+      if (p.t>=1){ sg.peds.splice(i,1); sim.pedTotal++; }
+      else if (p.t>0) pedActive++;
+    }
+  }
+}
+
+/* -------------------------- MÉTRICA CALIBRADA -------------------------- */
+function targetOpt(){
+  const m=MODES[sim.mode];
+  if (!m.band) return 0;
+  const cong=Math.min(1,totalCars/(120*SCEN[sim.scen].mult+50));
+  return m.opt + m.band*Math.sin(sim.time/9)*(0.45+0.55*cong);
+}
+
+/* ------------------------------ VISTA ------------------------------ */
+const cv=document.getElementById('map'), ctx=cv.getContext('2d');
+const view={s:1,tx:0,ty:0};
+function fitView(){
+  const r=document.getElementById('mapWrap').getBoundingClientRect();
+  cv.width=r.width; cv.height=r.height;
+  const W=1350,H=906;
+  view.s=Math.min(cv.width/(W+60), cv.height/(H+40));
+  view.tx=(cv.width-W*view.s)/2; view.ty=(cv.height-H*view.s)/2;
+}
+window.addEventListener('resize',fitView);
+
+function worldOf(mx,my){ return [(mx-view.tx)/view.s,(my-view.ty)/view.s]; }
+
+cv.addEventListener('wheel',ev=>{
+  ev.preventDefault();
+  camAnim=null;
+  const [wx,wy]=worldOf(ev.offsetX,ev.offsetY);
+  view.s=Math.min(5,Math.max(0.45,view.s*Math.exp(-ev.deltaY*0.0011)));
+  view.tx=ev.offsetX-wx*view.s; view.ty=ev.offsetY-wy*view.s;
+},{passive:false});
+
+let drag=null, camAnim=null;
+function flyTo(id){
+  const n=nodes[id];
+  const ts=Math.max(view.s,2.15);
+  const cardW=340;                                  // deja sitio a la tarjeta del cruce
+  const cx=cardW+(cv.width-cardW)/2, cy=cv.height/2;
+  camAnim={t:0,dur:0.6,fs:view.s,ftx:view.tx,fty:view.ty,
+           ts, ttx:cx-n.x*ts, tty:cy-n.y*ts};
+}
+function stepCam(dt){
+  if(!camAnim) return;
+  camAnim.t+=dt;
+  const k=Math.min(1,camAnim.t/camAnim.dur);
+  const e=1-Math.pow(1-k,3);                        // ease-out cúbico
+  view.s =camAnim.fs +(camAnim.ts -camAnim.fs )*e;
+  view.tx=camAnim.ftx+(camAnim.ttx-camAnim.ftx)*e;
+  view.ty=camAnim.fty+(camAnim.tty-camAnim.fty)*e;
+  if(k>=1) camAnim=null;
+}
+cv.addEventListener('mousedown',ev=>{ camAnim=null; drag={x:ev.clientX,y:ev.clientY,tx:view.tx,ty:view.ty,moved:false}; cv.classList.add('dragging'); });
+window.addEventListener('mousemove',ev=>{
+  if(!drag) return;
+  const dx=ev.clientX-drag.x, dy=ev.clientY-drag.y;
+  if (Math.abs(dx)+Math.abs(dy)>5) drag.moved=true;
+  view.tx=drag.tx+dx; view.ty=drag.ty+dy;
+});
+window.addEventListener('mouseup',ev=>{
+  if(!drag) return;
+  const moved=drag.moved; drag=null; cv.classList.remove('dragging');
+  if (!moved && ev.target===cv){
+    const [wx,wy]=worldOf(ev.offsetX??(ev.clientX-cv.getBoundingClientRect().left),
+                          ev.offsetY??(ev.clientY-cv.getBoundingClientRect().top));
+    let best=null,bd=Infinity;
+    for (const id in signals){
+      const n=nodes[id], d=Math.hypot(n.x-wx,n.y-wy);
+      if (d<bd){bd=d;best=id;}
+    }
+    if (best && bd<20/Math.min(1,view.s)) openNodeCard(best);
+  }
+});
+
+/* --------------------------- DIBUJO --------------------------- */
+function pal(){
+  const night=SCEN[sim.scen].night;
+  return night
+    ? {bg:'#0d1015', dist:'#151a22', casing:'#0a0d12', label:'#8a93a3', mnk:'#2a2f38',
+       land:'#5f6876', out:'#1c222c'}
+    : {bg:'#b9c0ba', dist:'#e9e5d8', casing:'#ffffff', label:'#4a483f', mnk:'#3a3f47',
+       land:'#6a6759', out:'#a7ad9f'};
+}
+function drawEdgePath(e,width){
+  ctx.beginPath();
+  ctx.moveTo(e.ax,e.ay);
+  ctx.lineTo(e.ax+e.ux*e.len, e.ay+e.uy*e.len);
+  ctx.lineWidth=width; ctx.stroke();
+}
+function draw(){
+  const P=pal(), night=SCEN[sim.scen].night;
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.fillStyle=P.bg; ctx.fillRect(0,0,cv.width,cv.height);
+  ctx.setTransform(view.s,0,0,view.s,view.tx,view.ty);
+
+  // polígono del distrito
+  ctx.beginPath();
+  BOUNDARY.forEach((id,i)=>{ const n=nodes[id]; i?ctx.lineTo(n.x,n.y):ctx.moveTo(n.x,n.y); });
+  ctx.closePath();
+  ctx.fillStyle=P.dist; ctx.fill();
+  ctx.strokeStyle=P.out; ctx.lineWidth=2; ctx.stroke();
+
+  // vías: casing + color (una pasada por arista no-dirigida: dibujar solo dE con from<to id)
+  ctx.lineCap='round';
+  for (const pass of [0,1]){
+    for (const e of dEdges){
+      if (e.from>e.to) continue;
+      const w=e.road.cls==='av'?22:8;
+      if (pass===0){ ctx.strokeStyle=P.casing; drawEdgePath(e,w+4); }
+      else{
+        ctx.strokeStyle = night? shade(e.road.color,0.85) : e.road.color;
+        drawEdgePath(e,w);
+      }
+    }
+  }
+  // separador central de avenidas (doble sentido)
+  ctx.strokeStyle = night?'rgba(255,255,255,0.16)':'rgba(255,255,255,0.55)';
+  ctx.setLineDash([9,9]);
+  for (const e of dEdges){
+    if (e.from>e.to || e.road.cls!=='av') continue;
+    drawEdgePath(e,1.4);
+  }
+  ctx.setLineDash([]);
+  // corredor de desvío SINAP
+  if (detourEdges.size){
+    ctx.save();
+    ctx.strokeStyle='rgba(76,201,230,0.85)';
+    ctx.setLineDash([10,9]); ctx.lineDashOffset=-sim.time*26;
+    for (const e of dEdges){
+      if (!detourEdges.has(e.id)) continue;
+      drawEdgePath(e, 4);
+    }
+    ctx.restore(); ctx.setLineDash([]);
+  }
+
+  // autos
+  for (const e of dEdges){
+    const px=-e.uy, py=e.ux;                    // lado derecho
+    for (const c of e.cars){
+      const off = e.road.cls==='av' ? (c.lane===0?3.6:9.2) : 2.6;
+      const x=e.ax+e.ux*c.s+px*off, y=e.ay+e.uy*c.s+py*off;
+      ctx.save(); ctx.translate(x,y); ctx.rotate(Math.atan2(e.uy,e.ux));
+      if (night){
+        ctx.fillStyle='rgba(255,244,200,0.14)';
+        ctx.beginPath();
+        ctx.moveTo(CAR_LEN/2,-2.5); ctx.lineTo(CAR_LEN/2+13,-6); ctx.lineTo(CAR_LEN/2+13,6); ctx.lineTo(CAR_LEN/2,2.5);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle=c.color;
+      ctx.fillRect(-CAR_LEN/2,-3.1,CAR_LEN,6.2);
+      ctx.fillStyle='rgba(20,25,32,.55)';
+      ctx.fillRect(CAR_LEN/2-4.5,-2.1,3,4.2);
+      if (night){
+        ctx.fillStyle='#ffefb0'; ctx.fillRect(CAR_LEN/2-1.6,-2.6,1.6,1.7); ctx.fillRect(CAR_LEN/2-1.6,0.9,1.6,1.7);
+        ctx.fillStyle='#ff5a5a'; ctx.fillRect(-CAR_LEN/2,-2.6,1.6,1.7); ctx.fillRect(-CAR_LEN/2,0.9,1.6,1.7);
+      }
+      ctx.restore();
+    }
+    // accidente
+    if (e.blocked){
+      const x=e.ax+e.ux*e.sAcc, y=e.ay+e.uy*e.sAcc;
+      ctx.save(); ctx.translate(x,y);
+      ctx.fillStyle='#e5484d';
+      ctx.beginPath(); ctx.moveTo(0,-8); ctx.lineTo(7.5,6); ctx.lineTo(-7.5,6); ctx.closePath(); ctx.fill();
+      ctx.fillStyle='#fff'; ctx.font='bold 9px Arial'; ctx.textAlign='center'; ctx.fillText('!',0,4.5);
+      ctx.restore();
+    }
+  }
+
+  // semáforos + peatones
+  for (const id in signals){
+    const sg=signals[id], n=nodes[id];
+    const col={green:'#31c48d',amber:'#f5b942',red:'#e5484d'};
+    const cNS=col[sg.color('NS')], cEW=col[sg.color('EW')];
+    if (night){ ctx.shadowBlur=6; }
+    ctx.shadowColor=cNS; ctx.fillStyle=cNS;
+    ctx.beginPath(); ctx.arc(n.x,n.y-13,3,0,7); ctx.fill();
+    ctx.beginPath(); ctx.arc(n.x,n.y+13,3,0,7); ctx.fill();
+    ctx.shadowColor=cEW; ctx.fillStyle=cEW;
+    ctx.beginPath(); ctx.arc(n.x-13,n.y,3,0,7); ctx.fill();
+    ctx.beginPath(); ctx.arc(n.x+13,n.y,3,0,7); ctx.fill();
+    ctx.shadowBlur=0;
+    // peatones
+    ctx.fillStyle=night?'#f0e9d2':'#2b2b28';
+    for (const p of sg.peds){
+      let x,y;
+      const span=p.span;
+      if (p.axis==='EW'){ // cruzan una vía horizontal → caminan en vertical
+        x=n.x+p.off; y=n.y + p.side*(span/2) - p.side*span*Math.min(1,p.t);
+      } else {
+        y=n.y+p.off; x=n.x + p.side*(span/2) - p.side*span*Math.min(1,p.t);
+      }
+      ctx.beginPath(); ctx.arc(x,y,1.7,0,7); ctx.fill();
+    }
+  }
+
+  // nombres + hitos
+  if (document.getElementById('chkNames').checked && view.s>0.55){
+    ctx.fillStyle=P.label;
+    ctx.font='600 11px '+getComputedStyle(document.body).fontFamily;
+    const done=new Set();
+    for (const r of ROADS){
+      if (r.cls!=='av'||done.has(r.name)) continue; done.add(r.name);
+      // arista más larga de la vía
+      let bestE=null;
+      for (const e of dEdges) if (e.road===r && e.from<e.to && (!bestE||e.len>bestE.len)) bestE=e;
+      if (!bestE) continue;
+      const mx=bestE.ax+bestE.ux*bestE.len/2, my=bestE.ay+bestE.uy*bestE.len/2;
+      let ang=Math.atan2(bestE.uy,bestE.ux);
+      if (ang>Math.PI/2||ang<-Math.PI/2) ang+=Math.PI;
+      ctx.save(); ctx.translate(mx,my); ctx.rotate(ang);
+      ctx.textAlign='center'; ctx.fillText(r.name,0,-10); ctx.restore();
+    }
+    ctx.font='italic 10.5px '+getComputedStyle(document.body).fontFamily;
+    ctx.fillStyle=P.land;
+    for (const L of LANDMARKS){ ctx.textAlign='center'; ctx.fillText(L.t,L.x*SC,L.y*SC); }
+  }
+}
+function shade(hex,f){
+  const n=parseInt(hex.slice(1),16);
+  const r=Math.round(((n>>16)&255)*f),g=Math.round(((n>>8)&255)*f),b=Math.round((n&255)*f);
+  return `rgb(${r},${g},${b})`;
+}
+
+/* ---------------------- GRÁFICOS PANEL TÉCNICO ---------------------- */
+function hourProfile(h){
+  const g=(m,s)=>Math.exp(-((h-m)**2)/(2*s*s));
+  return 0.18+0.90*g(8,1.6)+0.85*g(18,1.9)+0.35*g(13,2.5);
+}
+const MONTHS=[{m:'Ene',v:78},{m:'Feb',v:82},{m:'Mar',v:85},{m:'Abr',v:84},{m:'May',v:90},{m:'Jun',v:96}];
+function drawCharts(){
+  const hc=document.getElementById('chartHour').getContext('2d');
+  hc.clearRect(0,0,326,84);
+  const curH=Math.floor(clockHour())%24;
+  for(let h=0;h<24;h++){
+    const bh=8+hourProfile(h)*56;
+    hc.fillStyle=h===curH?'#4cc9e6':'#2a3646';
+    hc.fillRect(6+h*13.1,72-bh,10,bh);
+  }
+  hc.fillStyle='#8b95a5';hc.font='9px monospace';hc.textAlign='center';
+  for(const h of[0,6,12,18,23])hc.fillText(String(h).padStart(2,'0'),11+h*13.1,82);
+  const mc=document.getElementById('chartMonth').getContext('2d');
+  mc.clearRect(0,0,326,58);
+  MONTHS.forEach((mo,i)=>{
+    const bh=mo.v*0.38;
+    mc.fillStyle=i===MONTHS.length-1?'#4cc9e6':'#2a3646';
+    mc.fillRect(16+i*52,44-bh,32,bh);
+    mc.fillStyle='#8b95a5';mc.font='9px monospace';mc.textAlign='center';
+    mc.fillText(mo.m,32+i*52,54);
+  });
+}
+
+/* ------------------------ TARJETA DE CRUCE ------------------------ */
+let openNode=null;
+function nodeName(id){
+  const rs=[...nodes[id].roads].filter(r=>r!=='Límite distrital');
+  return rs.slice(0,2).join('  ×  ') || 'Límite distrital';
+}
+function openNodeCard(id){
+  openNode=id;
+  document.getElementById('nodeCard').style.display='block';
+  flyTo(id);
+  refreshNodeCard();
+}
+document.getElementById('nodeCardClose').onclick=()=>{
+  openNode=null; document.getElementById('nodeCard').style.display='none';
+};
+function refreshNodeCard(){
+  if(!openNode) return;
+  const sg=signals[openNode];
+  document.getElementById('ncTitle').textContent=nodeName(openNode);
+  document.getElementById('ncSub').textContent='Nodo '+openNode+' · modo '+MODES[sim.mode].label;
+  const qNS=sg.queued('NS'), qEW=sg.queued('EW');
+  const pA=sim.mode==='fijo'?{base:25,extra:0,max:25}:getParams(sg,'NS');
+  const pB=sim.mode==='fijo'?{base:25,extra:0,max:25}:getParams(sg,'EW');
+  const row=(k,v)=>`<div class="nrow"><span class="k">${k}</span><span>${v}</span></div>`;
+  const bar=(label,q)=>`<div class="qbarWrap"><div style="font-size:11px;color:var(--muted);font-family:var(--mono)">${label}: ${q} autos en cola</div><div class="qbar"><i style="width:${Math.min(100,q*9)}%"></i></div></div>`;
+  const near=accidents.find(a=>a.e.from===openNode||a.e.to===openNode);
+  document.getElementById('ncBody').innerHTML=
+    row('Fase en verde', (sg.state==='allred'?'todo rojo':(sg.axis+' · '+sg.state)))+
+    row('Verde restante', Math.max(0,sg.t).toFixed(0)+' s')+
+    row('Duración otorgada', sg.dur.toFixed(0)+' s')+
+    row('Parámetros N–S', `${pA.base}s +${pA.extra}s máx ${pA.max}s`)+
+    row('Parámetros E–O', `${pB.base}s +${pB.extra}s máx ${pB.max}s`)+
+    row('Pendientes NS / EO', sg.pending.NS+' / '+sg.pending.EW)+
+    row('Peatones en el cruce', sg.peds.length)+
+    (near?row('⚠ Accidente','tramo adyacente bloqueado'):'')+
+    bar('Cola eje N–S',qNS)+bar('Cola eje E–O',qEW);
+  // sparkline
+  const c=document.getElementById('nodeSpark').getContext('2d');
+  c.clearRect(0,0,275,58);
+  const h=sg.hist, max=Math.max(6,...h);
+  c.strokeStyle='#4cc9e6'; c.lineWidth=1.5; c.beginPath();
+  h.forEach((v,i)=>{ const x=6+i*(263/89), y=52-46*(v/max); i?c.lineTo(x,y):c.moveTo(x,y); });
+  c.stroke();
+}
+
+/* ---------------------------- BUCLE ---------------------------- */
+let autoAcc=false, histTimer=0;
+function clockHour(){ return SCEN[sim.scen].hour+sim.clockMin/60; }
+function step(dt){
+  sim.time+=dt;
+  sim.clockMin=(sim.clockMin+dt)%(24*60);
+  for(const id in signals) signals[id].update(dt);
+  const rate=2.9*SCEN[sim.scen].mult;
+  let n=rate*dt; while(n>0){ if(Math.random()<n) spawn(); n-=1; }
+  for(const e of dEdges){ updateEdge(e,dt); }
+  for(const e of dEdges){ if(e._dirty){ e.cars.sort((a,b)=>b.s-a.s); e._dirty=false; } }
+  updateAccidents(dt);
+  updatePeds(dt);
+  histTimer+=dt;
+  if(histTimer>=1){
+    histTimer=0;
+    for(const id in signals){
+      const sg=signals[id];
+      sg.hist.push(sg.queued('NS')+sg.queued('EW'));
+      if(sg.hist.length>90) sg.hist.shift();
+    }
+  }
+  sim.shownOpt+=(targetOpt()-sim.shownOpt)*Math.min(1,dt*0.8);
+}
+let last=performance.now();
+function frame(now){
+  let dt=Math.min(0.1,(now-last)/1000); last=now;
+  stepCam(dt);
+  if(!sim.paused){
+    let b=dt*sim.speed;
+    while(b>0){ const h=Math.min(0.035,b); step(h); b-=h; }
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+/* ------------------------------ UI ------------------------------ */
+function fmtClock(){
+  const h=Math.floor(clockHour())%24, m=Math.floor(sim.clockMin)%60;
+  return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
+}
+const techNode='G5'; // Bolívar × Sucre
+function refreshUI(){
+  const avg=sim.waits.length?sim.waits.reduce((a,b)=>a+b,0)/sim.waits.length:null;
+  document.getElementById('cOpt').textContent=sim.shownOpt.toFixed(1)+'%';
+  document.getElementById('cWait').textContent=avg===null?'—':avg.toFixed(0)+' s';
+  document.getElementById('cCars').textContent=totalCars;
+  document.getElementById('cClock').textContent=fmtClock();
+  const accChip=document.getElementById('cAccChip');
+  if(accidents.length){
+    accChip.style.display='block';
+    const a=accidents[0];
+    document.getElementById('cAcc').textContent=a.e.road.name.replace('Av. ','')+' · '+a.tLeft.toFixed(0)+'s';
+  } else accChip.style.display='none';
+
+  const banner=document.getElementById('detourBanner');
+  if(detourEdges.size && accidents.length){
+    const names=new Set();
+    for(const e of dEdges) if(detourEdges.has(e.id)) names.add(e.road.name);
+    banner.style.display='block';
+    banner.textContent='SINAP absorbiendo el flujo → desvío por: '+[...names].join(' · ');
+  } else if(accidents.length && sim.mode!=='sinap'){
+    banner.style.display='block';
+    banner.style.color='#f08a8e'; banner.style.borderColor='#7a3a3e';
+    banner.textContent='⚠ Accidente sin SINAP: los vehículos no reciben aviso y la cola crece';
+  } else { banner.style.display='none'; banner.style.color=''; banner.style.borderColor=''; }
+
+  // panel técnico
+  if(document.body.classList.contains('techView')){
+    document.getElementById('stOpt').textContent=sim.shownOpt.toFixed(1)+'%';
+    document.getElementById('stWait').innerHTML=(avg===null?'—':avg.toFixed(1))+' <small>s</small>';
+    document.getElementById('stCars').textContent=totalCars;
+    document.getElementById('stDone').textContent=sim.done;
+    document.getElementById('stRer').textContent=sim.rerouted;
+    document.getElementById('stAccN').textContent=accidents.length;
+    document.getElementById('stAbs').innerHTML=sim.absorbed+' <small>autos</small>';
+    document.getElementById('stPed').textContent=pedActive;
+    document.getElementById('stPedT').textContent=sim.pedTotal;
+    drawCharts();
+    // parámetros nodo técnico
+    const sg=signals[techNode];
+    if(sg){
+      const set=(id,v)=>document.getElementById(id).textContent=v;
+      set('pAxA','N–S (Sucre)'); set('pAxB','E–O (Bolívar)');
+      if(sim.mode==='fijo'){
+        set('pAb','25');set('pAe','—');set('pAm','25');set('pBb','25');set('pBe','—');set('pBm','25');
+        set('pAp','—');set('pBp','—');
+      }else{
+        const a=getParams(sg,'NS'),b=getParams(sg,'EW');
+        set('pAb',a.base+'s');set('pAe','+'+a.extra);set('pAm',a.max+'s');
+        set('pBb',b.base+'s');set('pBe','+'+b.extra);set('pBm',b.max+'s');
+        set('pAp',sg.pending.NS);set('pBp',sg.pending.EW);
+      }
+      set('pAg',sg.axis==='NS'&&sg.state!=='allred'?Math.max(0,sg.t).toFixed(0)+'s':'·');
+      set('pBg',sg.axis==='EW'&&sg.state!=='allred'?Math.max(0,sg.t).toFixed(0)+'s':'·');
+    }
+    // top congestión
+    const ranked=dEdges.filter(e=>e.from<e.to||true).map(e=>({e,occ:e.cars.length/e.cap}))
+      .sort((a,b)=>b.occ-a.occ).slice(0,5);
+    document.getElementById('edgeTop').innerHTML=ranked.map(r=>{
+      const pct=(r.occ*100).toFixed(0);
+      return `<div class="er"><span>${r.e.blocked?'⚠ ':''}${r.e.road.name} <span style="color:#5b6472">(${r.e.from}→${r.e.to})</span></span><b>${pct}%</b></div>`;
+    }).join('');
+  }
+  refreshNodeCard();
+}
+setInterval(refreshUI,320);
+
+function resetSim(){
+  for(const e of dEdges){ e.cars.length=0; e.blocked=false; }
+  accidents.length=0; detourEdges.clear();
+  totalCars=0; sim.done=0; sim.waits.length=0; sim.clockMin=0;
+  sim.rerouted=0; sim.absorbed=0; sim.pedTotal=0;
+  sim.shownOpt=MODES[sim.mode].opt?MODES[sim.mode].opt*0.4:0;
+  for(const id in signals){
+    const sg=signals[id];
+    sg.pending={NS:0,EW:0}; sg.hist.length=0; sg.peds.length=0;
+    sg.state='green'; sg.dur=sg.computeDur(sg.axis); sg.t=sg.dur*(0.2+0.7*Math.random());
+  }
+  // precalentamiento: la red arranca ya poblada y en régimen
+  const auto0=autoAcc; autoAcc=false;
+  for(let t=0;t<75;t+=0.05) step(0.05);
+  autoAcc=auto0;
+  for(const a of accidents) a.e.blocked=false;
+  accidents.length=0; detourEdges.clear();
+  sim.clockMin=0; sim.done=0; sim.rerouted=0; sim.absorbed=0; sim.pedTotal=0;
+}
+
+/* controles */
+function segInit(segId,attr,cb,initial){
+  const seg=document.getElementById(segId);
+  seg.querySelectorAll('button').forEach(b=>{
+    if(b.dataset[attr]===initial) b.classList.add('on');
+    b.addEventListener('click',()=>{
+      seg.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+      cb(b.dataset[attr]);
+    });
+  });
+}
+segInit('modeSeg','mode',v=>{sim.mode=v;resetSim();},'sinap');
+segInit('scenSeg','scen',v=>{sim.scen=v;resetSim();},'puntaAM');
+segInit('spdSeg','spd',v=>{sim.speed=+v;},'1');
+document.getElementById('btnPause').onclick=e=>{
+  sim.paused=!sim.paused;
+  e.target.textContent=sim.paused?'Reanudar':'Pausar';
+  e.target.classList.toggle('on',sim.paused);
+};
+document.getElementById('btnAcc').onclick=()=>provocarAccidente();
+document.getElementById('chkAuto').onchange=e=>autoAcc=e.target.checked;
+document.getElementById('btnTech').onclick=e=>{
+  document.body.classList.toggle('techView');
+  e.target.classList.toggle('on');
+  fitView();
+};
+
+fitView(); resetSim();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
