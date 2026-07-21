@@ -1,0 +1,415 @@
+/*
+ * ============================================================
+ *  SISTEMA DE SEMÁFOROS INTELIGENTES - IoT + Visión Artificial
+ *  Simulación Wokwi · ESP32 Nodo Maestro (S1)
+ *  Universidad Nacional Federico Villarreal · 2025
+ * ============================================================
+ *
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <WebServer.h>
+#include <EEPROM.h>
+#include <NTPClient.h>
+#include <WiFiUdp.h>
+#include <ArduinoJson.h>
+#include <TimeLib.h>      
+
+
+const char* ssid = "SEMAFORO_INTELIGENTE";
+const char* password = "SEMAFORO01";
+
+const char* SERVER_URL = "https://sociedad8a-com-854944.hostingersite.com/guardar.php";
+
+#define ROJO1   2
+#define VERDE1  4
+#define ROJO2   16
+#define VERDE2  17
+#define SENSOR1 18
+#define SENSOR2 19
+
+struct Config {
+  uint16_t magic = 0xABCD;
+  int t_minimo   = 15;
+  int t_maximo   = 180;
+  int t_auto     = 3;
+  int t_iterancia = 40;
+  int t_muerto   = 0;
+};
+
+Config config;
+const int EEPROM_SIZE = sizeof(Config);
+
+enum Estado { SEM1_VERDE, SEM2_VERDE };
+Estado estado;
+
+volatile int coches_s1 = 0;
+volatile int coches_s2 = 0;
+volatile bool ventana_s1 = false;
+volatile bool ventana_s2 = false;
+
+unsigned long tiempo_inicio = 0;
+int duracion_actual = 0;
+bool ventana_abierta = false;
+
+long total_coches_s1 = 0;
+long total_coches_s2 = 0;
+
+int ultimoConteoS1 = 0;
+int ultimoConteoS2 = 0;
+
+struct Registro {
+  char timestamp[20];    // DD/MM/YYYY HH:MM:SS
+  int semaforo_verde;    // 1 o 2
+  int coches_ventana;    // conteo en la ventana
+  long total_coches;     // total acumulado del sensor opuesto
+  int duracion_verde;    // segundos de verde
+  int duracion_rojo;     // siempre igual a duracion_verde (el otro está rojo ese tiempo)
+};
+
+#define MAX_REGISTROS 50
+Registro registros[MAX_REGISTROS];
+int idx_registro = 0;
+int num_registros = 0;
+
+WiFiUDP ntpUDP;
+NTPClient timeClient(ntpUDP, "pool.ntp.org", -3 * 3600, 3600000); // UTC-3 (ajusta a tu zona)
+unsigned long lastNTPSync = 0;
+
+WebServer server(80);
+
+void obtenerTimestamp(char* buffer, size_t len) {
+  time_t t = timeClient.getEpochTime();
+  struct tm *tm = localtime(&t);
+  snprintf(buffer, len, "%02d/%02d/%04d %02d:%02d:%02d",
+           tm->tm_mday, tm->tm_mon+1, tm->tm_year+1900,
+           tm->tm_hour, tm->tm_min, tm->tm_sec);
+}
+
+int calcularVerde(int coches)
+{
+    int val =
+        
+        config.t_muerto +
+        config.t_iterancia +
+        coches * config.t_auto;
+
+    if (val > config.t_maximo)
+        val = config.t_maximo;
+
+    return val;
+}
+
+void cambiarASem1(){
+  estado = SEM1_VERDE;
+  digitalWrite(VERDE1, HIGH);
+  digitalWrite(ROJO1, LOW);
+  digitalWrite(VERDE2, LOW);
+  digitalWrite(ROJO2, HIGH);
+  ventana_s1 = false;
+  duracion_actual = calcularVerde(ultimoConteoS1);
+  tiempo_inicio = millis();
+  ventana_abierta = false;
+}
+
+void cambiarASem2(){
+  estado = SEM2_VERDE;
+  digitalWrite(VERDE1, LOW);
+  digitalWrite(ROJO1, HIGH);
+  digitalWrite(VERDE2, HIGH);
+  digitalWrite(ROJO2, LOW);
+  ventana_s2 = false;
+  duracion_actual = calcularVerde(ultimoConteoS2);
+  tiempo_inicio = millis();
+  ventana_abierta = false;
+}
+
+void agregarRegistro(int semaforoVerde, int cochesVentana, long totalCoches) {
+  Registro r;
+  obtenerTimestamp(r.timestamp, sizeof(r.timestamp));
+  r.semaforo_verde = semaforoVerde;
+  r.coches_ventana = cochesVentana;
+  r.total_coches = totalCoches;
+  r.duracion_verde = duracion_actual;
+  r.duracion_rojo = duracion_actual;   // el otro semáforo estuvo rojo el mismo tiempo
+  registros[idx_registro] = r;
+  idx_registro = (idx_registro + 1) % MAX_REGISTROS;
+  if (num_registros < MAX_REGISTROS) num_registros++;
+}
+
+void enviarAlServidorExterno(Registro r) {
+  if (WiFi.status() != WL_CONNECTED) return;
+  HTTPClient http;
+  http.begin(SERVER_URL);
+  http.addHeader("Content-Type", "application/json");
+
+  StaticJsonDocument<256> doc;
+  doc["timestamp"] = r.timestamp;
+  doc["semaforo"] = r.semaforo_verde;
+  doc["coches_ventana"] = r.coches_ventana;
+  doc["total_coches"] = r.total_coches;
+  doc["duracion_verde"] = r.duracion_verde;
+  doc["duracion_rojo"] = r.duracion_rojo;
+  String json;
+  serializeJson(doc, json);
+
+  int code = http.POST(json);
+  Serial.printf("Envío externo: %d\n", code);
+  http.end();
+}
+
+void IRAM_ATTR isrSensor1() {
+  static unsigned long last = 0;
+  unsigned long now = millis();
+  if (now - last > 200) {
+    last = now;
+    if (ventana_s1) coches_s1++;
+  }
+}
+
+void IRAM_ATTR isrSensor2() {
+  static unsigned long last = 0;
+  unsigned long now = millis();
+  if (now - last > 200) {
+    last = now;
+    if (ventana_s2) coches_s2++;
+  }
+}
+
+// ---------- Contenido HTML (con AJAX) ----------
+const char index_html[] PROGMEM = R"rawliteral(
+<!DOCTYPE html>
+<html><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Semáforos ESP32</title>
+  <style>
+    body { font-family: Arial; margin: 20px; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #666; padding: 8px; text-align: center; }
+    th { background: #4CAF50; color: white; }
+    .config { margin: 20px 0; }
+    input[type=number] { width: 80px; }
+  </style>
+</head><body>
+  <h1>Control de Semáforos</h1>
+  <h2>Registro de eventos</h2>
+  <div id="tabla"></div>
+
+  <h2>Configuración EEPROM</h2>
+  <div class="config">
+    <label>t_minimo (s): <input id="t_minimo" type="number"></label><br>
+    <label>t_maximo (s): <input id="t_maximo" type="number"></label><br>
+    <label>t_auto (s):   <input id="t_auto" type="number"></label><br>
+    <label>t_iterancia (s): <input id="t_iterancia" type="number"></label><br>
+    <label>t_muerto (s): <input id="t_muerto" type="number"></label><br><br>
+    <button onclick="leerConfig()">LEER</button>
+    <button onclick="actualizarConfig()">ACTUALIZAR</button>
+  </div>
+
+  <script>
+    function cargarTabla() {
+      fetch('/log')
+        .then(response => response.json())
+        .then(data => {
+          let html = '<table><tr><th>Fecha/Hora</th><th>Semáforo Verde</th><th>Coches (ventana)</th><th>Total Coches</th><th>Duración Verde (s)</th><th>Duración Rojo (s)</th></tr>';
+          data.forEach(r => {
+            html += `<tr><td>${r.timestamp}</td><td>${r.sem}</td><td>${r.coches_ventana}</td><td>${r.total}</td><td>${r.verde}</td><td>${r.rojo}</td></tr>`;
+          });
+          html += '</table>';
+          document.getElementById('tabla').innerHTML = html;
+        });
+    }
+    function leerConfig() {
+      fetch('/read')
+        .then(response => response.json())
+        .then(data => {
+          document.getElementById('t_minimo').value = data.t_minimo;
+          document.getElementById('t_maximo').value = data.t_maximo;
+          document.getElementById('t_auto').value = data.t_auto;
+          document.getElementById('t_iterancia').value = data.t_iterancia;
+          document.getElementById('t_muerto').value = data.t_muerto;
+        });
+    }
+    function actualizarConfig() {
+      let data = new FormData();
+      data.append('t_minimo', document.getElementById('t_minimo').value);
+      data.append('t_maximo', document.getElementById('t_maximo').value);
+      data.append('t_auto', document.getElementById('t_auto').value);
+      data.append('t_iterancia', document.getElementById('t_iterancia').value);
+      data.append('t_muerto', document.getElementById('t_muerto').value);
+      fetch('/update', { method:'POST', body: data })
+        .then(response => response.text())
+        .then(txt => alert(txt));
+    }
+    setInterval(cargarTabla, 5000);
+    window.onload = () => { cargarTabla(); leerConfig(); };
+  </script>
+</body></html>
+)rawliteral";
+
+void handleLog() {
+  String json;
+  DynamicJsonDocument doc(4096);
+  JsonArray array = doc.to<JsonArray>();
+
+  int total = num_registros;
+
+  for (int i = 0; i < total; i++) {
+    int idx = (idx_registro - total + i + MAX_REGISTROS) % MAX_REGISTROS;
+    Registro &r = registros[idx];
+
+    JsonObject obj = array.createNestedObject();
+    obj["timestamp"] = r.timestamp;
+    obj["sem"] = r.semaforo_verde;
+    obj["coches_ventana"] = r.coches_ventana;
+    obj["total"] = r.total_coches;
+    obj["verde"] = r.duracion_verde;
+    obj["rojo"] = r.duracion_rojo;
+  }
+
+  serializeJson(doc, json);
+  server.send(200, "application/json", json);
+}
+
+void handleRead() {
+
+  DynamicJsonDocument doc(256);
+
+  doc["t_minimo"] = config.t_minimo;
+  doc["t_maximo"] = config.t_maximo;
+  doc["t_auto"] = config.t_auto;
+  doc["t_iterancia"] = config.t_iterancia;
+  doc["t_muerto"] = config.t_muerto;
+
+  String json;
+  serializeJson(doc, json);
+
+  server.send(200, "application/json", json);
+}
+
+void handleUpdate() {
+
+  if (server.hasArg("t_minimo")) {
+
+    config.t_minimo    = server.arg("t_minimo").toInt();
+    config.t_maximo    = server.arg("t_maximo").toInt();
+    config.t_auto      = server.arg("t_auto").toInt();
+    config.t_iterancia = server.arg("t_iterancia").toInt();
+    config.t_muerto    = server.arg("t_muerto").toInt();
+
+    EEPROM.put(0, config);
+    EEPROM.commit();
+
+    server.send(200, "text/plain", "Configuración actualizada");
+  }
+  else {
+    server.send(400, "text/plain", "Faltan parámetros");
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  // Pines
+  pinMode(ROJO1, OUTPUT); pinMode(VERDE1, OUTPUT);
+  pinMode(ROJO2, OUTPUT); pinMode(VERDE2, OUTPUT);
+  pinMode(SENSOR1, INPUT_PULLUP); pinMode(SENSOR2, INPUT_PULLUP);
+
+  // EEPROM
+  EEPROM.begin(EEPROM_SIZE);
+  EEPROM.get(0, config);
+  if (config.magic != 0xABCD) {
+    config = Config();  // valores por defecto
+    EEPROM.put(0, config);
+    EEPROM.commit();
+  }
+
+  // WiFi
+  WiFi.begin(ssid, password);
+  while (WiFi.status() != WL_CONNECTED) { delay(500); Serial.print("."); }
+  Serial.println("\nWiFi conectado. IP: " + WiFi.localIP().toString());
+
+  // NTP
+  timeClient.begin();
+  timeClient.update();
+
+  // Interrupciones
+  attachInterrupt(digitalPinToInterrupt(SENSOR1), isrSensor1, FALLING);
+  attachInterrupt(digitalPinToInterrupt(SENSOR2), isrSensor2, FALLING);
+
+  // Servidor web
+  server.on("/", []() {
+      server.send_P(200, "text/html", index_html);
+  });
+  server.on("/log", handleLog);
+  server.on("/read", handleRead);
+  server.on("/update", HTTP_POST, handleUpdate);
+  server.begin();
+
+  cambiarASem1();
+}
+
+void loop() {
+  // Mantener hora actualizada
+  server.handleClient();
+
+  timeClient.update();
+
+  unsigned long ahora = millis();
+  unsigned long transcurrido = (ahora - tiempo_inicio) / 1000;
+
+  // Abrir ventana de conteo en los últimos t_minimo segundos
+  if (!ventana_abierta && transcurrido >= (unsigned long)(duracion_actual - config.t_minimo)) {
+    if (estado == SEM2_VERDE) {
+      noInterrupts();
+      coches_s2 = 0;
+      ventana_s2 = true;
+      interrupts();
+    } else {
+      noInterrupts();
+      coches_s1 = 0;
+      ventana_s1 = true;
+      interrupts();
+    }
+    ventana_abierta = true;
+  }
+
+  if (transcurrido >= (unsigned long)duracion_actual) {
+
+      if (estado == SEM1_VERDE) {
+
+          ventana_s1 = false;
+
+          int coches = coches_s1;
+
+          ultimoConteoS1 = coches;      // <-- GUARDAR EL ÚLTIMO CONTEO DEL SEMÁFORO 1
+
+          total_coches_s1 += coches;
+
+          agregarRegistro(1, coches, total_coches_s1);
+
+          enviarAlServidorExterno(registros[(idx_registro - 1 + MAX_REGISTROS) % MAX_REGISTROS]);
+
+          cambiarASem2();              // el parámetro ya no se usa
+
+      }
+      else {
+
+          ventana_s2 = false;
+
+          int coches = coches_s2;
+
+          ultimoConteoS2 = coches;      // <-- GUARDAR EL ÚLTIMO CONTEO DEL SEMÁFORO 2
+
+          total_coches_s2 += coches;
+
+          agregarRegistro(2, coches, total_coches_s2);
+
+          enviarAlServidorExterno(registros[(idx_registro - 1 + MAX_REGISTROS) % MAX_REGISTROS]);
+
+          cambiarASem1();              // el parámetro ya no se usa
+      }
+  }
+
+  delay(10);
+}
